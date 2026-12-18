@@ -1,0 +1,33 @@
+name: Test Superstar partial-source resilience
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/import_mts_superstar.py"
+      - "tests/test_mts_superstar_partial.py"
+      - ".github/workflows/mreza-zagreb.yml"
+      - ".github/workflows/test-mts-superstar.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout proposed changes
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run offline Superstar partial-source tests
+        run: python3 -m unittest discover -s tests -p "test_mts_superstar_partial.py" -v
+
+      - name: Verify importer syntax
+        run: python3 -m py_compile scripts/import_mts_superstar.py
