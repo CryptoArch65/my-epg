@@ -24,6 +24,12 @@ MTS_API = "https://mts.rs/hybris/mtscommercewebservices/v2/mtsB2C/products/searc
 TZ = ZoneInfo("Europe/Belgrade")
 PLAYLIST_ALIASES = Path("config/playlist_aliases.csv")
 MIN_DESC_COVERAGE = 0.50
+MIN_PROGRAMMES = 10
+
+
+class NoMTSProgrammeData(ValueError):
+    """The configured channel exists in our catalog but its source has no usable EPG."""
+
 
 TARGETS = {
     "SuperstarTV1.rs": {
@@ -112,7 +118,10 @@ def find_best_product(products_by_day: dict, codes: tuple[str, ...]) -> tuple[st
             if product is None:
                 continue
             source_name = source_name or str(product.get("name") or "")
-            combined.extend(product.get("programs") or [])
+            entries = product.get("programs") or []
+            if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+                raise ValueError(f"Unexpected MTS programmes format for {code!r}")
+            combined.extend(entries)
         rows = valid_programmes(combined)
         described, total, coverage = description_coverage(rows)
         candidates.append((total, coverage, described, code, source_name, rows))
@@ -122,7 +131,7 @@ def find_best_product(products_by_day: dict, codes: tuple[str, ...]) -> tuple[st
         )
     candidates.sort(reverse=True, key=lambda row: (row[0], row[1]))
     if not candidates or candidates[0][0] == 0:
-        raise ValueError(f"No MTS programme data for candidates {codes!r}")
+        raise NoMTSProgrammeData(f"No MTS programme data for candidates {codes!r}")
     _, _, _, code, source_name, rows = candidates[0]
     return code, source_name, rows
 
@@ -198,20 +207,30 @@ def main(path: Path) -> None:
     days = (today, today + timedelta(days=1))
     products_by_day = {day: fetch_products(day.isoformat()) for day in days}
 
-    for guide_id, spec in TARGETS.items():
-        channel = channels.get(guide_id)
-        if channel is None:
+    # A missing canonical ID is a configuration error, never an optional outage.
+    for guide_id in TARGETS:
+        if guide_id not in channels:
             raise SystemExit(f"Missing canonical guide channel {guide_id}")
 
-        code, source_name, items = find_best_product(products_by_day, spec["codes"])
+    updated = 0
+    skipped = []
+    for guide_id, spec in TARGETS.items():
+        channel = channels[guide_id]
+        try:
+            code, source_name, items = find_best_product(products_by_day, spec["codes"])
+        except NoMTSProgrammeData as exc:
+            print(f"::warning::MTS {guide_id} has no current source programmes; "
+                  f"keeping existing/base XMLTV data unchanged: {exc}")
+            skipped.append(guide_id)
+            continue
+
         described, total, coverage = description_coverage(items)
-        if total < 10:
-            raise SystemExit(f"MTS {guide_id} only has {total} current programmes")
-        if coverage < MIN_DESC_COVERAGE:
-            raise SystemExit(
-                f"MTS {guide_id} description coverage too low: {described}/{total} ({coverage:.0%}); "
-                "keeping existing guide unchanged"
-            )
+        if total < MIN_PROGRAMMES or coverage < MIN_DESC_COVERAGE:
+            print(f"::warning::MTS {guide_id} source quality insufficient "
+                  f"({total} programmes, {described}/{total} descriptions, {coverage:.0%}); "
+                  "keeping existing/base XMLTV data unchanged")
+            skipped.append(guide_id)
+            continue
 
         ensure_names(channel, spec["display_names"])
         aliases = aliases_for(guide_id, root)
@@ -230,6 +249,12 @@ def main(path: Path) -> None:
         )
         for sample in samples:
             print(f"  description sample: {sample}")
+        updated += 1
+
+    # Do not turn an entirely unavailable or incompatible source into a green build.
+    if updated == 0:
+        raise SystemExit("MTS Superstar: no channel passed programme/description quality checks")
+    print(f"MTS Superstar refresh: updated={updated}/{len(TARGETS)}, skipped={skipped}")
 
     ET.indent(tree, space="  ")
     tree.write(path, encoding="utf-8", xml_declaration=True)
