@@ -118,7 +118,10 @@ def find_best_product(products_by_day: dict, codes: tuple[str, ...]) -> tuple[st
             if product is None:
                 continue
             source_name = source_name or str(product.get("name") or "")
-            combined.extend(product.get("programs") or [])
+            entries = product.get("programs") or []
+            if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+                raise ValueError(f"Unexpected MTS programmes format for {code!r}")
+            combined.extend(entries)
         rows = valid_programmes(combined)
         described, total, coverage = description_coverage(rows)
         candidates.append((total, coverage, described, code, source_name, rows))
