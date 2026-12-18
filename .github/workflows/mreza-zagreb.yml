@@ -76,7 +76,6 @@ jobs:
           required_epg = (
               'MrezaZG.hr', 'NisTV.rs', 'OsječkaTV.hr', 'pink2.rs', 'OTV.hr',
               'vesti.rs', 'narodnatv.rs', 'CinemaniaHD.ba',
-              'SuperstarTV1.rs', 'SuperstarTV2.rs', 'SuperstarTV3.rs',
               '343758888241', 'zdravatv.hr', 'supermediatelevizija.ba'
           )
           inspected = (
@@ -94,6 +93,16 @@ jobs:
           for cid in required_epg:
               if counts[cid] == 0:
                   raise SystemExit(f'{cid} has no programmes')
+          # MTS may temporarily omit one Superstar product. A single missing
+          # schedule must not block publication for hundreds of other channels.
+          # Keep a minimum of one actual Superstar schedule as a source-health check.
+          superstar_ids = ('SuperstarTV1.rs', 'SuperstarTV2.rs', 'SuperstarTV3.rs')
+          active_superstar = [cid for cid in superstar_ids if counts[cid] > 0]
+          if not active_superstar:
+              raise SystemExit('No Superstar TV programmes available in final guide')
+          for cid in superstar_ids:
+              if counts[cid] == 0:
+                  print(f'::warning::{cid} has no current programmes; channel identity remains unchanged')
           for cid in ('vesti.rs','narodnatv.rs','CinemaniaHD.ba','343758888241','zdravatv.hr','supermediatelevizija.ba'):
               ch = next((c for c in root.findall('channel') if c.get('id') == cid), None)
               if ch is None or ch.find('icon') is None or not ch.find('icon').get('src'):
