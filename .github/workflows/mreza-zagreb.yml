@@ -75,8 +75,8 @@ jobs:
           counts = Counter(p.get('channel') for p in root.findall('programme'))
           required_epg = (
               'MrezaZG.hr', 'NisTV.rs', 'OsječkaTV.hr', 'pink2.rs', 'OTV.hr',
-              'vesti.rs', 'narodnatv.rs', 'CinemaniaHD.ba',
-              '343758888241', 'zdravatv.hr', 'supermediatelevizija.ba'
+              'vesti.rs', 'narodnatv.rs',
+              '343758888241', 'zdravatv.hr'
           )
           inspected = (
               'MrezaZG.hr','NisTV.rs','OsječkaTV.hr','htv5','pink2.rs','OTV.hr',
@@ -93,6 +93,11 @@ jobs:
           for cid in required_epg:
               if counts[cid] == 0:
                   raise SystemExit(f'{cid} has no programmes')
+          # These two optional broadcaster feeds can temporarily disappear.
+          # Do not fabricate schedules or block hundreds of healthy channels.
+          for cid in ('CinemaniaHD.ba', 'supermediatelevizija.ba'):
+              if counts[cid] == 0:
+                  print(f'::warning::{cid} has no current programmes; existing identity retained')
           # MTS may temporarily omit one Superstar product. A single missing
           # schedule must not block publication for hundreds of other channels.
           # Keep a minimum of one actual Superstar schedule as a source-health check.
@@ -103,7 +108,7 @@ jobs:
           for cid in superstar_ids:
               if counts[cid] == 0:
                   print(f'::warning::{cid} has no current programmes; channel identity remains unchanged')
-          for cid in ('vesti.rs','narodnatv.rs','CinemaniaHD.ba','343758888241','zdravatv.hr','supermediatelevizija.ba'):
+          for cid in ('vesti.rs','narodnatv.rs','343758888241','zdravatv.hr','supermediatelevizija.ba'):
               ch = next((c for c in root.findall('channel') if c.get('id') == cid), None)
               if ch is None or ch.find('icon') is None or not ch.find('icon').get('src'):
                   raise SystemExit(f'{cid} source logo missing')

@@ -281,7 +281,12 @@ def main(guide_path, config_path, logos_csv, logos_dir):
     pages = {slug: download("https://www.tvprogramdanas.net/" + slug) for slug in set(LOGOS.values())}
     schedules = {id: parse_tvprogram(pages[slug], id) for id, slug in REGIONAL.items()}
     schedules["RTVHB.ba"] = parse_rtvhb()
-    schedules["TVSlonExtra.ba"] = parse_slon(download("https://www.rtvslon.ba/tv-program/"))
+    try:
+        schedules["TVSlonExtra.ba"] = parse_slon(download("https://www.rtvslon.ba/tv-program/"))
+    except (OSError, ValueError) as exc:
+        # Keep a valid channel identity; do not fabricate a current schedule.
+        print(f"::warning::RTV Slon current dated schedule unavailable: {exc}")
+        schedules["TVSlonExtra.ba"] = []
     try:
         schedules["MYTV.ba"] = fetch_mytv()
     except (OSError, ValueError) as exc:

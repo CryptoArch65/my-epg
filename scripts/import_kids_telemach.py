@@ -19,6 +19,7 @@ import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
@@ -143,20 +144,46 @@ def copy_schedule(root, source_id: str, target_id: str, display: str) -> int:
 def main(guide_path: Path, config_path: Path, logos_dir: Path) -> None:
     tree = ET.parse(guide_path)
     root = tree.getroot()
-    catalog = telemach_catalog(config_path)
-    hosted = {}
+    try:
+        catalog = telemach_catalog(config_path)
+    except HTTPError as exc:
+        if exc.code != 429 and not 500 <= exc.code < 600:
+            raise
+        print(f"::warning::Telemach kids catalogue temporarily unavailable: {exc}; original guide kept")
+        return
+    except (URLError, TimeoutError) as exc:
+        print(f"::warning::Telemach kids catalogue unavailable: {exc}; original guide kept")
+        return
 
+    hosted = {}
     for channel_id, cfg in CHANNELS.items():
-        count = copy_schedule(root, cfg["source_id"], channel_id, cfg["display"])
-        channel = next(c for c in root.findall("channel") if c.get("id") == channel_id)
+        source_id = cfg["source_id"]
+        source_exists = any(c.get("id") == source_id for c in root.findall("channel"))
+        source_count = sum(p.get("channel") == source_id for p in root.findall("programme"))
+        if not source_exists or source_count == 0:
+            print(f"::warning::Telemach kids {channel_id} missing source programmes "
+                  f"({source_id}); existing channel schedule/logo kept")
+            continue
 
         site_id = cfg["site_id"]
         logo_file = cfg["logo_file"]
         if site_id not in hosted:
-            logo = source_logo(catalog, site_id)
-            download_png(logo, logos_dir / logo_file)
+            try:
+                logo = source_logo(catalog, site_id)
+            except ValueError as exc:
+                print(f"::warning::Telemach kids {channel_id} source logo unavailable: {exc}; "
+                      "existing channel schedule/logo kept")
+                continue
+            try:
+                download_png(logo, logos_dir / logo_file)
+            except (URLError, TimeoutError) as exc:
+                print(f"::warning::Telemach kids {channel_id} logo download unavailable: {exc}; "
+                      "existing channel schedule/logo kept")
+                continue
             hosted[site_id] = logo
 
+        count = copy_schedule(root, source_id, channel_id, cfg["display"])
+        channel = next(c for c in root.findall("channel") if c.get("id") == channel_id)
         raw_logo = f"{RAW_BASE}/{logo_file}"
         for icon in list(channel.findall("icon")):
             channel.remove(icon)

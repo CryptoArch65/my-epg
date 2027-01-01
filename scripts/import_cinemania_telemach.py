@@ -6,6 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
@@ -16,6 +17,10 @@ API = "https://api-web.ug-be.cdn.united.cloud"
 IMAGE_BASE = "https://images-web.ug-be.cdn.united.cloud"
 BASIC_TOKEN = "MjdlMTFmNWUtODhlMi00OGU0LWJkNDItOGUxNWFiYmM2NmY1OjEyejJzMXJ3bXdhZmsxMGNkdzl0cjloOWFjYjZwdjJoZDhscXZ0aGc="
 TZ = ZoneInfo("Europe/Sarajevo")
+
+
+class CinemaniaSourceUnavailable(RuntimeError):
+    """Temporarily missing source data, not a malformed known channel identity."""
 
 
 def request_json(url, headers, data=None):
@@ -46,7 +51,7 @@ def logo_for(channel):
         )
     )
     if not candidates:
-        raise ValueError("Cinemania HD has no Telemach logo image")
+        raise CinemaniaSourceUnavailable("Cinemania HD has no Telemach logo image")
     return urljoin(IMAGE_BASE, candidates[0]["path"])
 
 
@@ -95,7 +100,7 @@ def main(path):
     channels = request_json(channels_url, headers)
     channel = next((c for c in channels if str(c.get("id")) == SITE_ID), None)
     if channel is None:
-        raise ValueError("Telemach channel 1522 missing")
+        raise CinemaniaSourceUnavailable("Telemach channel 1522 missing")
     if "cinemania" not in str(channel.get("name") or "").casefold():
         raise ValueError(f"Unexpected Telemach channel 1522: {channel.get('name')!r}")
     logo = logo_for(channel)
@@ -132,7 +137,7 @@ def main(path):
                 events[key] = item
 
     if len(events) < 5:
-        raise ValueError(f"Cinemania HD Telemach EPG too short: {len(events)}")
+        raise CinemaniaSourceUnavailable(f"Cinemania HD Telemach EPG too short: {len(events)}")
 
     tree = ET.parse(path)
     root = tree.getroot()
@@ -174,4 +179,13 @@ def main(path):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Usage: import_cinemania_telemach.py guide.xml")
-    main(Path(sys.argv[1]))
+    try:
+        main(Path(sys.argv[1]))
+    except CinemaniaSourceUnavailable as exc:
+        print(f"::warning::Cinemania HD Telemach source unavailable; existing/base guide unchanged: {exc}")
+    except HTTPError as exc:
+        if exc.code != 429 and not 500 <= exc.code < 600:
+            raise
+        print(f"::warning::Cinemania HD temporary HTTP failure; existing/base guide unchanged: {exc}")
+    except (URLError, TimeoutError) as exc:
+        print(f"::warning::Cinemania HD network failure; existing/base guide unchanged: {exc}")

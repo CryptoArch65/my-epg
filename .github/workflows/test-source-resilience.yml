@@ -1,0 +1,41 @@
+name: Test optional broadcaster resilience
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/import_regional_epg.py"
+      - "scripts/import_super_tv_media.py"
+      - "scripts/import_cinemania_telemach.py"
+      - "scripts/import_kids_telemach.py"
+      - "scripts/validate_guide.py"
+      - "tests/test_source_resilience.py"
+      - ".github/workflows/mreza-zagreb.yml"
+      - ".github/workflows/test-source-resilience.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout proposed changes
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test parser dependencies
+        run: python -m pip install lxml pillow
+
+      - name: Test isolated broadcaster failures
+        run: python -m unittest discover -s tests -p "test_source_resilience.py" -v
+
+      - name: Check Python source syntax
+        run: |
+          python -m py_compile scripts/import_regional_epg.py scripts/import_super_tv_media.py scripts/import_cinemania_telemach.py scripts/import_kids_telemach.py scripts/validate_guide.py
