@@ -5,6 +5,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -99,18 +100,29 @@ def ensure_channel(root):
 
 
 def main(path):
-    raw = fetch()
-    events = parse_events(raw)
-    if len(events) < 3:
-        text_sample = " ".join(html.fromstring(raw).text_content().split())[:700]
-        raise SystemExit(
-            f"SUPER TV source returned only {len(events)} usable programmes; "
-            f"page sample={text_sample!r}"
-        )
+    raw = b""
+    try:
+        raw = fetch()
+        events = parse_events(raw)
+    except HTTPError as exc:
+        if exc.code != 429 and not 500 <= exc.code < 600:
+            raise
+        print(f"::warning::SUPER TV MEDIA temporarily unavailable: HTTP {exc.code}")
+        events = []
+    except (URLError, TimeoutError) as exc:
+        print(f"::warning::SUPER TV MEDIA temporarily unavailable: {exc}")
+        events = []
 
     tree = ET.parse(path)
     root = tree.getroot()
     ensure_channel(root)
+    if len(events) < 3:
+        sample = " ".join(html.fromstring(raw).text_content().split())[:200] if raw else ""
+        print(f"::warning::SUPER TV MEDIA has only {len(events)} usable programmes; "
+              f"existing/base schedule kept; source sample={sample!r}")
+        ET.indent(tree, space="  ")
+        tree.write(path, encoding="utf-8", xml_declaration=True)
+        return
 
     for p in list(root.findall("programme")):
         if p.get("channel") == CID:
